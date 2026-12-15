@@ -8,9 +8,8 @@ input when the foreground sound is not constant.
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -24,7 +23,7 @@ _MAX_NAME_TRIES = 10_000
 
 
 class DenoiseError(Exception):
-    """Failure the window can show as a short message."""
+    """Failure the page can show as a short message."""
 
     def __init__(self, user_message: str) -> None:
         super().__init__(user_message)
@@ -263,65 +262,50 @@ def _write_mp3(
         )
 
 
-def _mp3_bitrate(path: Path) -> str:
-    ffprobe = shutil.which("ffprobe")
-    if ffprobe is None:
-        return "192k"
-    completed = subprocess.run(
-        [
-            ffprobe,
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "stream=bit_rate",
-            "-show_entries",
-            "format=bit_rate",
-            "-of",
-            "json",
-            str(path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        return "192k"
+def _ffmpeg_exe() -> str:
+    """Return the ffmpeg binary shipped with imageio-ffmpeg."""
     try:
-        payload = json.loads(completed.stdout or "{}")
-    except json.JSONDecodeError:
-        return "192k"
+        import imageio_ffmpeg
+    except ImportError as exc:
+        raise DenoiseError("Fehler: Für MP3 wird ffmpeg benötigt.") from exc
+    try:
+        executable = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as exc:
+        raise DenoiseError("Fehler: Für MP3 wird ffmpeg benötigt.") from exc
+    if not executable:
+        raise DenoiseError("Fehler: Für MP3 wird ffmpeg benötigt.")
+    return executable
 
-    candidates: list[object] = []
-    streams = payload.get("streams") or []
-    if streams and isinstance(streams[0], dict):
-        candidates.append(streams[0].get("bit_rate"))
-    fmt = payload.get("format") or {}
-    if isinstance(fmt, dict):
-        candidates.append(fmt.get("bit_rate"))
-    for value in candidates:
-        try:
-            bits_per_second = int(str(value))
-        except (TypeError, ValueError):
-            continue
-        if bits_per_second > 0:
-            kbps = max(32, min(320, int(round(bits_per_second / 1000))))
-            return f"{kbps}k"
-    return "192k"
+
+def _mp3_bitrate(path: Path) -> str:
+    try:
+        completed = subprocess.run(
+            [_ffmpeg_exe(), "-hide_banner", "-i", str(path)],
+            capture_output=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except (FileNotFoundError, OSError):
+        return "192k"
+    text = completed.stderr.decode("utf-8", errors="replace")
+    match = re.search(r"Audio:.*?(\d+)\s*kb/s", text)
+    if match is None:
+        match = re.search(r"bitrate:\s*(\d+)\s*kb/s", text)
+    if match is None:
+        return "192k"
+    kbps = max(32, min(320, int(match.group(1))))
+    return f"{kbps}k"
 
 
 def _run_ffmpeg(args: list[str], fail_message: str) -> None:
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise DenoiseError("Fehler: Für MP3 wird ffmpeg benötigt.")
     try:
         completed = subprocess.run(
-            [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", *args],
+            [_ffmpeg_exe(), "-nostdin", "-hide_banner", "-loglevel", "error", *args],
             capture_output=True,
             check=False,
+            stdin=subprocess.DEVNULL,
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, OSError) as exc:
         raise DenoiseError("Fehler: Für MP3 wird ffmpeg benötigt.") from exc
     if completed.returncode != 0:
         raise DenoiseError(fail_message)

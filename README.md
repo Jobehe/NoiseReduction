@@ -1,31 +1,19 @@
 # NoiseGate
 
-Small Linux desktop app that removes steady background noise from one WAV or MP3 file and writes a cleaned copy. The file you pick is never modified.
+Small local app that removes steady background noise from one WAV or MP3 file and writes a cleaned copy. The file you pick is never modified. A page opens in your browser. Processing stays on this computer.
 
-The window labels are German. Processing stays on this computer.
-
-## Requirements
-
-- Python 3.11 or newer
-- Tk, the window toolkit (`python3-tk` on Debian and Ubuntu)
-- ffmpeg, for MP3 files (WAV files do not need it)
-
-## Install
+## Install and start
 
 ```bash
-sudo apt install python3-tk python3-venv ffmpeg
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-## Start
-
-From this directory, with the virtual environment active:
-
-```bash
 python -m noisegate
 ```
+
+Python 3.11 or newer. The command prints a local address, `http://127.0.0.1:<port>/`, and opens it in the browser.
+
+MP3 files are decoded and encoded with the ffmpeg binary installed by the Python packages. WAV files keep their sample rate, channel count, and PCM subtype.
 
 ## Use
 
@@ -35,7 +23,7 @@ python -m noisegate
 
 If that name is already taken, the app uses `<name>_cleaned_2`, then `<name>_cleaned_3`, and so on. It does not overwrite an existing file.
 
-WAV input is written as WAV, keeping the original sample rate, channel count, and PCM subtype when the file is a normal WAV. MP3 input is written as MP3 at about the original bitrate. MP3 output is a new encode, not a bit-exact copy of the source frames.
+MP3 output is a new encode at about the original bitrate, not a bit-exact copy of the source frames.
 
 ## Denoiser
 
